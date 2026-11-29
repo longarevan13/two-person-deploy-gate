@@ -1,5 +1,5 @@
 """Tiny mock of the GitHub REST endpoints bin/deploy uses. Test only."""
-import hashlib, io, json, sys, tarfile
+import gzip, hashlib, io, json, sys, tarfile
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 
@@ -9,12 +9,15 @@ def st():
 
 
 def tarball(tag, broken=False):
+    # Must be byte-for-byte identical on every request: the asset and its checksum are
+    # fetched separately, so any timestamp in the archive would make the sha256 check flaky.
     buf = io.BytesIO()
-    with tarfile.open(fileobj=buf, mode="w:gz") as t:
+    with tarfile.open(fileobj=buf, mode="w") as t:
         for name, body in {"index.html": f"<h1>pipeline test {tag}</h1>",
                            "release.json": json.dumps({"tag": tag if not broken else "nope"})}.items():
-            b = body.encode(); i = tarfile.TarInfo(name); i.size = len(b); t.addfile(i, io.BytesIO(b))
-    return buf.getvalue()
+            b = body.encode(); i = tarfile.TarInfo(name); i.size = len(b); i.mtime = 0
+            t.addfile(i, io.BytesIO(b))
+    return gzip.compress(buf.getvalue(), mtime=0)
 
 
 class H(BaseHTTPRequestHandler):
